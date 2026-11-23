@@ -3904,6 +3904,10 @@ document.addEventListener('DOMContentLoaded', function(){
  function anteprimeIst(j){if(statoAnt(j)!=='pronte')return [];var ids=(j.anteprime_istituzionale||{}).candidati||[];
   return (((j.candidati||{}).frontale)||[]).filter(function(c){return ids.indexOf(c.id)>=0&&c.img==='mini';});}
  function infoAnt(j){var a=j.anteprime_istituzionale||{};return {motivo:a.motivo?String(a.motivo):'',rifare:a.rifare===true};}
+ /* 2.0-146: vista Street View salvata ma nessuna vista dalla casa 3D (casa senza modello, viste non riuscite o superate):
+    si offre «Prepara la bozza da Street View» (edge v6 azione 'istituzionale' con frontale:'street_view' ->
+    video_istituzionale_prepara, ramo foto Street View; worker istituzionale.py v1.3) */
+ function puoSv(j){j=j||{};return !!j.street_view&&!anteprimeIst(j).length&&/^(errore|superate)$/.test(statoAnt(j));}
  /* 'superate' (viste di una scelta Street View precedente) ed 'errore': si dice il motivo e, se la edge lo permette
     (rifare=true), compare «Rifai le viste» (azione 'ricalcola', già esistente) */
  function testoAnt(j){var a=statoAnt(j),i=infoAnt(j);
@@ -3915,10 +3919,11 @@ document.addEventListener('DOMContentLoaded', function(){
  function casaMancante(v,j){v=v||{};var m=j?infoAnt(j).motivo:'';
   return (v.stato==='errore'&&/casa\s*3d/i.test(String((v.esito&&v.esito.errore)||v.errore||'')))||(/casa\s*3d/i.test(m)&&statoAnt(j)!=='pronte');}
  function rigaIst(v,j){var s=v.stato||'nessuno',a=statoAnt(j);
-  if(casaMancante(v,j)&&a!=='pronte')return ['Casa 3D non ancora ricostruita: avvisa lo studio','err'];
+  if(casaMancante(v,j)&&a!=='pronte'&&!puoSv(j))return ['Casa 3D non ancora ricostruita: avvisa lo studio','err'];
   if(s==='in_coda'||s==='preso')return [v.qualita==='finale'?'HD in lavorazione sul computer dello studio':'Bozza in lavorazione sul computer dello studio','att'];
   if(s==='anteprima_pronta')return ['Bozza pronta: guardala','ok'];
-  if(!/^(nessuno|annullato)$/.test(s))return null;                /* errore, confermata, HD pronto, inviato: righe comuni */
+  if(!/^(nessuno|annullato)$/.test(s))return null;
+  if(puoSv(j))return ['Senza casa 3D: prepara la bozza da Street View','att'];                /* errore, confermata, HD pronto, inviato: righe comuni */
   if(a==='nessuna'||!j.street_view)return ['Scegli la vista',''];
   if(a==='errore'||a==='superate')return [testoAnt(j),a==='errore'?'err':'att'];
   if(a==='pronte'&&anteprimeIst(j).length)return ['Anteprime pronte','ok'];
@@ -3977,7 +3982,8 @@ document.addEventListener('DOMContentLoaded', function(){
    +'<li><b>Controlla come uscirà.</b><div class="md-coppia" id="mdCoppia"></div><p class="md-firma" id="mdFirma" hidden></p>'
    +'<div class="md-comandi" id="mdRifaiIst" hidden><button type="button" class="btn btn-secondary md-rifai">'+ico('giro')+'<span>Rifai le viste</span></button></div></li></ol>'
    +'<div class="md-anteprima" data-anteprima="istituzionale"></div>'
-   +'<div class="md-comandi md-fondo"><button type="button" class="btn btn-primary md-prepara" data-video="istituzionale">'+ico('ok')+'<span>Prepara la bozza del video istituzionale</span></button></div>'
+   +'<div class="md-comandi md-fondo"><button type="button" class="btn btn-primary md-prepara" data-video="istituzionale">'+ico('ok')+'<span>Prepara la bozza del video istituzionale</span></button><button type="button" class="btn btn-primary md-prepara-sv" hidden>'+ico('ok')+'<span>Prepara la bozza da Street View</span></button></div>'
+   +'<p class="md-nota md-sv-tempi" hidden>Questa casa non ha il modello 3D: il video userà la foto di Street View che hai scelto. Ci vogliono 10-20 minuti sul computer dello studio; poi la bozza la guarda e la conferma Sante.</p>'
    +'<p class="md-nota" data-nota="istituzionale"></p></div></section>'
    +'</div>'
    /* --- Dialogo (com'era, solo i nomi nuovi) */
@@ -3999,6 +4005,7 @@ document.addEventListener('DOMContentLoaded', function(){
     $$('.tab-btn').forEach(function(y){y.classList.toggle('active',y===x);});aggiorna(true);}},true);
   T.addEventListener('click',function(e){var t=e.target.closest&&e.target;if(!t)return;
    var p=t.closest('.md-prepara');if(p)prepara(p.dataset.video,p);
+   var psv=t.closest('.md-prepara-sv');if(psv)preparaSv(psv);
    var c=t.closest('.md-conferma');if(c)conferma(c.dataset.video,c);
    var g=t.closest('.md-guarda');if(g)guarda(g);
    var rf=t.closest('.md-rifai');if(rf)ricalcola(rf);
@@ -4054,8 +4061,8 @@ document.addEventListener('DOMContentLoaded', function(){
   +'#tabMedia #mdPer{width:auto;min-width:190px;height:32px;padding-top:0;padding-bottom:0;font-size:12.5px}'
   +'#tabMedia .md-intro{margin:0 0 12px}'
   +'#tabMedia .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 14px;font-size:12.5px;height:32px;min-height:0;line-height:1;white-space:nowrap;box-sizing:border-box}#tabMedia .btn svg{width:15px;height:15px;flex:none}'
-  +'#tabMedia .md-prepara{height:38px;padding:0 18px;font-size:13.5px}'
-  +'@media(max-width:640px){#tabMedia .md-comandi>*{flex:1 1 calc(50% - 4px);min-width:0}#tabMedia #mdPer,#tabMedia #mdManda,#tabMedia .md-prepara{flex-basis:100%;width:100%}'
+  +'#tabMedia .md-prepara,#tabMedia .md-prepara-sv{height:38px;padding:0 18px;font-size:13.5px}'
+  +'@media(max-width:640px){#tabMedia .md-comandi>*{flex:1 1 calc(50% - 4px);min-width:0}#tabMedia #mdPer,#tabMedia #mdManda,#tabMedia .md-prepara,#tabMedia .md-prepara-sv{flex-basis:100%;width:100%}'
   +'#tabMedia .md-azioni>.pf.md-barra{flex-direction:column;align-items:stretch}#tabMedia .pc>.ph{flex-wrap:wrap}#tabMedia .pc>.ph>div{flex:1 1 170px;min-width:0}#tabMedia .md-az .btn{width:100%}}';
   document.head.appendChild(st);}
 
@@ -4139,7 +4146,8 @@ document.addEventListener('DOMContentLoaded', function(){
   var T1='Come apparirà la casa',T2='La casa nel libro';box.innerHTML='';
   var attesa=(a==='nessuna'||!j.street_view)?'Compare dopo «Usa questa inquadratura».':((casaMancante(v,j)&&a!=='pronte')?'Casa 3D non ancora ricostruita: avvisa lo studio.':
    ((a==='errore'||a==='superate')?testoAnt(j):(!conSv.length?'Anteprima in preparazione sul computer dello studio…':'')));
-  firmaIst(j,!attesa);rifaiIst(j);
+  if(puoSv(j))attesa='Questa casa non ha il modello 3D: il video userà la foto di Street View che hai scelto.';
+  firmaIst(j,!attesa||puoSv(j));rifaiIst(j);
   if(attesa){box.appendChild(riquadroVuoto(T1,attesa));box.appendChild(riquadroVuoto(T2,attesa));return;}
   var sc=conSv.filter(function(c){return c.id===S.scelte.frontale;})[0]||conSv[Math.floor((conSv.length-1)/2)];S.scelte.frontale=sc.id;
   box.appendChild(figura({id:sc.id,didascalia:T1},'frontale',qsMini('frontale',sc,j),false,false));
@@ -4168,6 +4176,10 @@ document.addEventListener('DOMContentLoaded', function(){
    else if(!j.firma_istituzionale){manca=true;perche='Manca il nome o l\'indirizzo del cliente';}}
   bp.disabled=occ||manca||!((j.candidati||{})[tv==='video_3d'?'tre_quarti_alto':'frontale']||[]).length;
   bp.title=manca?perche:(occ?'La bozza è già in preparazione':'Parte la bozza: la guarda e la conferma Sante');
+  if(tv==='istituzionale'){var sv=puoSv(j),bs=$('.md-prepara-sv'),ts=$('.md-sv-tempi');bp.hidden=sv;
+   if(bs){bs.hidden=!sv;bs.disabled=occ||!j.firma_istituzionale;
+    bs.title=!j.firma_istituzionale?'Manca il nome o l\'indirizzo del cliente':(occ?'La bozza è già in preparazione':'Parte la bozza dalla foto di Street View: la guarda e la conferma Sante');}
+   if(ts)ts.hidden=!sv;}
   var a=$('.md-anteprima[data-anteprima="'+tv+'"]'),h='',file=v.anteprima?'anteprima':(v.foglio?'foglio':(v.prova?'prova':''));
   if(v.anteprima)h+='<video controls preload="none" hidden></video><button type="button" class="btn btn-secondary md-guarda">'+ico('occhio')+'<span>Guarda la bozza</span></button>';
   else if(file)h+='<img alt="Anteprima">';
@@ -4196,6 +4208,12 @@ document.addEventListener('DOMContentLoaded', function(){
   .then(function(j){nota(tv,j.ok?'Bozza in preparazione sul computer dello studio. La guarda e la conferma Sante.':(j.errore||'Non partita, riprova'));
    S.firma='';aggiorna(true);if(!j.ok)b.disabled=false;});}
 
+ /* 2.0-146: «Prepara la bozza da Street View». Stessa azione 'istituzionale' della edge v6 (frontale passa com'è, max 40
+    caratteri): il valore 'street_view' fa scegliere a video_istituzionale_prepara il ramo dalla foto. La edge non cambia. */
+ function preparaSv(b){b.disabled=true;
+  chiama('POST',{azione:'istituzionale',pid:pid(),frontale:'street_view'})
+   .then(function(j){nota('istituzionale',j.ok?(j.gia==='anteprima_pronta'?'La bozza da Street View è già pronta: guardala qui sopra.':'Bozza da Street View in preparazione sul computer dello studio (10-20 minuti). La guarda e la conferma Sante.'):(j.errore||'Non partita, riprova'));
+    S.firma='';aggiorna(true);if(!j.ok)b.disabled=false;});}
  /* ---------------- dialogo (come prima) */
  function filo(L,reg){var f=$('#mdFilo');if(!L.length){f.innerHTML='<p class="md-vuoto">Ancora nessuna indicazione. Quello che scrivi o detti qui arriva a chi prepara i video.</p>';}
   else{var giu=f.scrollTop+f.clientHeight>=f.scrollHeight-20;f.innerHTML=L.map(function(m){var per={tre_quarti_alto:'video della casa',frontale:'istituzionale',entrambi:'tutti e due'}[m.per]||'';
