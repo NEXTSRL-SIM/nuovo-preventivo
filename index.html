@@ -2305,10 +2305,19 @@ document.addEventListener('DOMContentLoaded', function(){
    rho=1.25,g=9.81,qb=0.5*rho*vr*vr/g,ct=1,zz=Math.max(P.z,C.zmin),L=Math.log(zz/C.z0),ce=C.kr*C.kr*ct*L*(7+ct*L);
   return {Z:Z,C:C,ca:ca,vb:vb,cr:cr,vr:vr,rho:rho,g:g,qb:qb,ct:ct,ce:ce,zz:zz,qp:function(cp){return qb*ce*cp;},kmh:function(q){return 3.6*Math.sqrt(2*q*g/rho);}};}
  function vBracci(zc,modL){var b=VBR[zc];if(b)return b;var m=ZMIS[zc]||{L:1,hb:.3},k=(m.L||1)/1.395;return {rib:+(.28*(m.hb||.3)/.29).toFixed(3),pan:+(modL*.35).toFixed(3),zav:+(.745*k).toFixed(3),crp:+(1.015*k).toFixed(3),conf:false,fonte:'stima in proporzione alla 5°L: da confermare con Sun Ballast'};}
- /* zona della copertura per un punto (cx,cy) della falda: per ogni lato del rettangolo d'ingombro, e = min(b, 2h); vale la zona peggiore */
- function vZonaPunto(bb,cx,cy,h){var Lx=bb[1]-bb[0],Ly=bb[3]-bb[2],rk={F:3,G:2,H:1,I:0},peg='I';
-  [[cx-bb[0],Ly,cy-bb[2]],[bb[1]-cx,Ly,cy-bb[2]],[cy-bb[2],Lx,cx-bb[0]],[bb[3]-cy,Lx,cx-bb[0]]].forEach(function(s){var d=s[0],b=s[1],t=s[2],e=Math.min(b,2*h),zn='I';
-   if(d<e/10)zn=(t<e/4||b-t<e/4)?'F':'G';else if(d<e/2)zn='H';if(rk[zn]>rk[peg])peg=zn;});return peg;}
+ /* zona della copertura per un punto (cx,cy) della falda, come le mappe Cp delle relazioni Sun Ballast: per ogni lato del contorno
+    (vento perpendicolare a quel lato) e = min(b, 2h), con b = larghezza dell'EDIFICIO trasversale al vento (tutte le falde piane insieme);
+    G entro e/10 dal lato, F entro e/10 dal lato ed e/4 da un suo spigolo convesso, H fino a e/2, poi I. Vale la zona peggiore. */
+ function vZonaPunto(P,cx,cy,h,U){if(Array.isArray(cx)){cy=cx[1];cx=cx[0];}var rk={F:3,G:2,H:1,I:0},peg='I',n=P.length,ar=0,i;for(i=0;i<n;i++){var p=P[i],q=P[(i+1)%n];ar+=p[0]*q[1]-q[0]*p[1];}var sg=ar>0?1:-1;U=U||P;
+  var conv=function(k){var a=P[(k-1+n)%n],b=P[k],c=P[(k+1)%n],cr=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);return cr*sg>0;};
+  for(i=0;i<n;i++){var p=P[i],q=P[(i+1)%n],dx=q[0]-p[0],dy=q[1]-p[1],L=Math.hypot(dx,dy);if(L<.05)continue;var ux=dx/L,uy=dy/L,nx=-uy*sg,ny=ux*sg,t=(cx-p[0])*ux+(cy-p[1])*uy,d=(cx-p[0])*nx+(cy-p[1])*ny;
+   if(d<-.05||t<-1e-6-2||t>L+2)continue;var pr=U.map(function(u){return u[0]*ux+u[1]*uy;}),b=Math.max.apply(0,pr)-Math.min.apply(0,pr),e=Math.min(b,2*h),zn='I';d=Math.max(0,d);
+   if(t<0||t>L){if(t<-e/10||t>L+e/10)continue;}
+   if(d<e/10)zn=((t<e/4&&conv(i))||(L-t<e/4&&conv((i+1)%n)))?'F':'G';else if(d<e/2)zn='H';if(rk[zn]>rk[peg])peg=zn;}
+  return peg;}
+ /* in coordinate del disegno (metri, nord in alto): il contorno della falda, un suo punto e l'edificio = tutte le falde piane su zavorra */
+ function vEdificio(){var U=[];ESITO.forEach(function(e){if(e&&e.inc&&e.sp&&e.sp.PR&&e.ind)U=U.concat(e.sp.PR.map(e.ind));});return U;}
+ function vZ(e,cx,cy,h,U){return vZonaPunto(e.sp.PR.map(e.ind),e.ind([cx,cy]),null,h,U);}
  function vVerifica(x,f,zn,P,Q,s,c){var A=MOD_L*MOD_C,zp=(ZCAT[x.zc]&&ZCAT[x.zc].peso)||65,wp=vPesoMod(),br=vBracci(x.zc,MOD_L),qp=Q.qp(VCP[zn]),F=qp*A,Mr=F*br.rib,fat=Math.pow(1+P.marg/100,2);
   var Ms=wp*br.pan+s*zp*br.zav+c*30*br.crp,cfg={k:c>0?'crp':'base',z:s,crp:c,agg:0,Ms:Ms,ok:0.9*Ms>=1.5*Mr*fat,veff:Q.kmh(0.9*Ms/(1.5*A*br.rib))};cfg.nonVer=!cfg.ok;
   return {zona:zn,cp:VCP[zn],qp:qp,A:A,F:F,Mr:Mr,br:br,wp:wp,zp:zp,s:s,cfg:cfg,vn:Q.kmh(qp),veff:Math.min(cfg.veff,250)};}
@@ -2319,10 +2328,10 @@ document.addEventListener('DOMContentLoaded', function(){
     Poi ogni modulo si verifica con le sue zavorre (2 se è solo nella fila, 1,5 altrimenti) e i pesi che ha sulle sue due zavorre;
     se non basta, il peso si mette anche sull'altra zavorra del modulo; se ancora non basta il modulo è «non verificato».
     Le zavorre non si raddoppiano mai (Sante 30/11). */
- function vFalda(x,P,Q){var PR=x.e.sp.PR,xs=PR.map(function(p){return p[0];}),ys=PR.map(function(p){return p[1];}),bb=[Math.min.apply(0,xs),Math.max.apply(0,xs),Math.min.apply(0,ys),Math.max.apply(0,ys)],h=P.z,RK={F:3,G:2,H:1,I:0};
-  x.vbb=bb;x.file.forEach(function(f){var r=f.r,zm=[],zz=[],crp=[],mv=[],i,j;f.zm=zm;f.zz=zz;f.crp=crp;f.mv=mv;f.v=null;if(x.ew)return;
-   var cy=r.y+r.h/2,pas=(r.x1-r.x0)/f.n;for(j=0;j<=f.n;j++){var z0=vZonaPunto(bb,r.x0+j*pas,cy,h);zz.push(z0);crp.push(z0==='F'||z0==='G');}
-   for(i=0;i<f.n;i++){var zc=vZonaPunto(bb,r.x0+(i+.5)*pas,cy,h);[zz[i],zz[i+1]].forEach(function(q){if(RK[q]>RK[zc])zc=q;});zm.push(zc);}
+ function vFalda(x,P,Q,U){var PR=x.e.sp.PR,xs=PR.map(function(p){return p[0];}),ys=PR.map(function(p){return p[1];}),bb=[Math.min.apply(0,xs),Math.max.apply(0,xs),Math.min.apply(0,ys),Math.max.apply(0,ys)],h=P.z,RK={F:3,G:2,H:1,I:0};
+  x.vbb=bb;x.vU=U;x.file.forEach(function(f){var r=f.r,zm=[],zz=[],crp=[],mv=[],i,j;f.zm=zm;f.zz=zz;f.crp=crp;f.mv=mv;f.v=null;if(x.ew)return;
+   var cy=r.y+r.h/2,pas=(r.x1-r.x0)/f.n;for(j=0;j<=f.n;j++){var z0=vZ(x.e,r.x0+j*pas,cy,h,U);zz.push(z0);crp.push(z0==='F'||z0==='G');}
+   for(i=0;i<f.n;i++){var zc=vZ(x.e,r.x0+(i+.5)*pas,cy,h,U);[zz[i],zz[i+1]].forEach(function(q){if(RK[q]>RK[zc])zc=q;});zm.push(zc);}
    var sz=f.n===1?2:1.5,prova=function(i){return vVerifica(x,f,zm[i],P,Q,sz,(crp[i]?sz/2:0)+(crp[i+1]?sz/2:0));};
    for(i=0;i<f.n;i++){var m=prova(i);if(!m.cfg.ok&&!(crp[i]&&crp[i+1])){crp[i]=crp[i+1]=true;m=prova(i);}mv.push(m);}
    for(i=0;i<f.n;i++)mv[i]=prova(i);
@@ -2381,7 +2390,9 @@ document.addEventListener('DOMContentLoaded', function(){
   chiudi();testa();sez('6. Mappa delle zone e dei pesi');
   C.D.forEach(function(x){var bb=x.vbb,Lx=bb[1]-bb[0],Ly=bb[3]-bb[2],sc=Math.min(170/Lx,110/Ly),ox=X+8,oy=y+4,mp=function(p){return [ox+(p[0]-bb[0])*sc,oy+(p[1]-bb[2])*sc];};serve(Ly*sc+30);oy=y+4;
    o+=tx(X,y,zs('Falda '+(x.fi+1)+' · '+zSistema(x)),2.4,'font-weight="bold"');o+='<polygon points="'+x.e.sp.PR.map(function(p){var q=mp(p);return q[0].toFixed(2)+','+q[1].toFixed(2);}).join(' ')+'" fill="#F8FAFC" stroke="#111" stroke-width=".35"/>';
-   x.e.mods.forEach(function(m){if(spento(m)>=0)return;var c=m.cell,zn=vZonaPunto(bb,c[0]+c[2]/2,c[1]+c[3]/2,x.vP.z),a=mp([c[0],c[1]]);o+=rc(a[0],a[1],c[2]*sc,c[3]*sc,'fill="'+VZCOL[zn]+'" stroke="#334155" stroke-width=".2"')+tx(a[0]+c[2]*sc/2,a[1]+c[3]*sc/2+.8,zn,2.2,'text-anchor="middle" font-weight="bold" fill="#111"');});
+   (function(){var PRl=x.e.sp.PR,st=Math.max(.2,Math.max(Lx,Ly)/60),dentro=function(px,py){var c=false;for(var i=0,j=PRl.length-1;i<PRl.length;j=i++){var a=PRl[i],b=PRl[j];if(((a[1]>py)!==(b[1]>py))&&(px<(b[0]-a[0])*(py-a[1])/(b[1]-a[1])+a[0]))c=!c;}return c;};
+    for(var gx=bb[0];gx<bb[1];gx+=st)for(var gy=bb[2];gy<bb[3];gy+=st){var cx2=gx+st/2,cy2=gy+st/2;if(!dentro(cx2,cy2))continue;var z2=vZ(x.e,cx2,cy2,x.vP.z,x.vU),q=mp([gx,gy]);o+=rc(q[0],q[1],st*sc+.05,st*sc+.05,'fill="'+VZCOL[z2]+'" fill-opacity=".55"');}})();
+   x.e.mods.forEach(function(m){if(spento(m)>=0)return;var c=m.cell,zn=vZ(x.e,c[0]+c[2]/2,c[1]+c[3]/2,x.vP.z,x.vU),a=mp([c[0],c[1]]);o+=rc(a[0],a[1],c[2]*sc,c[3]*sc,'fill="#fff" fill-opacity=".35" stroke="#1D4ED8" stroke-width=".3"')+tx(a[0]+c[2]*sc/2,a[1]+c[3]*sc/2+.8,zn,2.2,'text-anchor="middle" font-weight="bold" fill="#111"');});
    x.file.forEach(function(f){if(!f.crp)return;var pas=(f.r.x1-f.r.x0)/f.n;f.crp.forEach(function(c,j){var q=mp([f.r.x0+j*pas,f.r.y+f.r.h*.15]),hh=f.r.h*.7*sc;o+=rc(q[0]-.6,q[1],1.2,hh,'fill="#111"');if(c)o+=rc(q[0]-1.8,q[1]+hh/2-1.8,3.6,3.6,'fill="none" stroke="#E11DDB" stroke-width=".6"');});});
    x.file.forEach(function(f){if(!f.v)return;var a=mp([bb[1],f.r.y+f.r.h/2]);o+=tx(a[0]+2,a[1]+.8,zs('fila '+f.num+': '+(f.n+1)+' zav.'+(f.v.ncrp?' + '+f.v.ncrp+' pesi 30 kg':'')),1.9,'fill="#075E73"');});
    y=oy+Ly*sc+6;});
@@ -2443,12 +2454,12 @@ document.addEventListener('DOMContentLoaded', function(){
   else file=T.map(function(r){return {r:r,n:r.n,L:r.x1-r.x0};});
   file.sort(function(a,b){return a.r.y-b.r.y||a.r.x0-b.r.x0;});file.forEach(function(f,i){f.num=i+1;});
   var g=e.inc.gradi,rot=Math.abs(T[0].w-MOD_C)<.005?'vert':'orizz',a={sistema:ew?(g===10?'easywest10':null):({5:'mono5',10:'mono10',15:'mono15'})[g]||null,rot:rot,ew:ew};
-  var mod={l:MOD_L,c:MOD_C,sp:zSpess()},vP=vParam(),vQ=vPress(vP),zc0=a.sistema&&!ew?zavorraPer(a,mod).cod:null;if(zc0)vFalda({e:e,file:file,zc:zc0,ew:ew},vP,vQ);var d=a.sistema?zDistinta(a,mod,file):null;
+  var mod={l:MOD_L,c:MOD_C,sp:zSpess()},vP=vParam(),vQ=vPress(vP),zc0=a.sistema&&!ew?zavorraPer(a,mod).cod:null;if(zc0){var vx={e:e,file:file,zc:zc0,ew:ew};vFalda(vx,vP,vQ,e.sp.PR.map(e.ind));}var d=a.sistema?zDistinta(a,mod,file):null;
   if(!d){var nz=0,gc=0,gt=0;file.forEach(function(f){nz+=f.n+1;gc+=2*(f.n-1);gt+=4;});d={righe:[{codice:'—',descrizione:'ZAVORRA '+g+'° '+(ew?'EST-OVEST ':'')+'NON A CATALOGO (Monofila 5°, 10°, 15°; EasyWest 10°): DA DEFINIRE CON SUN BALLAST',quantita:nz,unita:'pz',peso_unitario_kg:null,peso_totale_kg:null,confermata:false},
     {codice:'KGNF2325',descrizione:ZCAT.KGNF2325.desc,quantita:nz,unita:'kit',peso_unitario_kg:null,peso_totale_kg:null,confermata:false},{codice:'K23900/U.50',descrizione:ZCAT['K23900/U.50'].desc,quantita:gc,unita:'pz',confermata:false},{codice:'K23920/U.50',descrizione:ZCAT['K23920/U.50'].desc,quantita:gt,unita:'pz',confermata:false}],note:['inclinazione '+g+'°'+(ew?' est-ovest':'')+' senza zavorra a catalogo nel motore: codice e misure da definire con Sun Ballast'],peso_zavorre_kg:0};}
   var zc=d.righe[0].codice,mis=ZMIS[zc],b=g*Math.PI/180;if(!mis)mis={L:Math.min(.95,sp.h*.8),B:.14,hf:.15,hb:.15+Math.min(.95,sp.h*.8)*Math.tan(b),s:'',ind:true};
   var area=file.reduce(function(s,f){return s+f.L*sp.PY;},0);
-  var x0={fi:fi,e:e,T:T,file:file,a:a,d:d,g:g,b:b,rot:rot,ew:ew,zc:zc,mis:mis,area:area,vP:vP,vQ:vQ,marg:e.marg!=null?e.marg:MARG0,PX:sp.PX,PY:sp.PY,h:sp.h,w:sp.w};if(zc0){var _P=x0.e.sp.PR,_xs=_P.map(function(p){return p[0];}),_ys=_P.map(function(p){return p[1];});x0.vbb=[Math.min.apply(0,_xs),Math.max.apply(0,_xs),Math.min.apply(0,_ys),Math.max.apply(0,_ys)];}return x0;}
+  var x0={fi:fi,e:e,T:T,file:file,a:a,d:d,g:g,b:b,rot:rot,ew:ew,zc:zc,mis:mis,area:area,vP:vP,vQ:vQ,vU:(zc0?e.sp.PR.map(e.ind):null),marg:e.marg!=null?e.marg:MARG0,PX:sp.PX,PY:sp.PY,h:sp.h,w:sp.w};if(zc0){var _P=x0.e.sp.PR,_xs=_P.map(function(p){return p[0];}),_ys=_P.map(function(p){return p[1];});x0.vbb=[Math.min.apply(0,_xs),Math.max.apply(0,_xs),Math.min.apply(0,_ys),Math.max.apply(0,_ys)];}return x0;}
  function zSomma(D){var M={},ord=[],note=[];D.forEach(function(x){x.d.righe.forEach(function(r){var k=r.codice+'|'+r.descrizione;if(!M[k]){M[k]=Object.assign({},r);ord.push(k);}else{M[k].quantita+=r.quantita;if(r.peso_totale_kg!=null)M[k].peso_totale_kg=+((M[k].peso_totale_kg||0)+r.peso_totale_kg).toFixed(1);M[k].confermata=M[k].confermata&&r.confermata;}});x.d.note.forEach(function(n){if(note.indexOf(n)<0)note.push(n);});});
   return {righe:ord.map(function(k){return M[k];}),note:note,peso:D.reduce(function(s,x){return s+x.d.peso_zavorre_kg;},0),area:D.reduce(function(s,x){return s+x.area;},0),zav:ord.reduce(function(s,k){var r=M[k];return s+((r.codice==='—'||(r.codice!=='23030.CRP'&&ZCAT[r.codice]&&ZCAT[r.codice].peso!=null))?r.quantita:0);},0)};}
  /* file consecutive della stessa falda con gli stessi moduli in una riga sola */
